@@ -72,4 +72,5 @@ Contents
    performance_catalog
    plugins
    accessing_plugins_api
+   syncing_with_mast-table
    api
