@@ -1,6 +1,7 @@
 from unittest.mock import Mock, patch
 from astropy.table import Table, QTable
 import pytest
+import numpy as np
 
 from mast_table import MastTable
 
@@ -105,6 +106,26 @@ def test_add_invalid_table(mock_table_from_s3, MastAladin_app):
         MastAladin_app.add_table(parquet_uri)
 
     mock_table_from_s3.assert_not_called()
+
+
+def test_add_long_table(MastAladin_app):
+    """
+    Test a table over length of 20,000 raises performance warning.
+    """
+    ra = np.random.uniform(0, 360, 21000)
+    dec = np.random.uniform(-90, 90, 21000)
+    table = Table(names=['ra', 'dec'], data=[ra, dec])
+
+    # default long table behavior
+    with pytest.warns(UserWarning, match="You are loading a table with over 20,000 sources"):
+        long_layer = MastAladin_app.add_table(
+            table,
+            name="long_layer",
+            size="12"
+        )
+        assert len(long_layer["table"]) == 21000
+        assert long_layer["options"]["name"] == "long_layer"
+        assert long_layer["options"]["size"] == "12"
 
 
 def test_guess_ra_dec_columns(MastAladin_app):

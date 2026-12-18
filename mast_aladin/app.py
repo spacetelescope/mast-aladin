@@ -31,11 +31,7 @@ import mast_aladin.utils.parquet as parquet
 from mast_aladin.utils.validators import (
     is_valid_s3_uri, check_table_for_columns, guess_coord_cols
 )
-from mast_aladin.catalogs import (
-    PerformanceCatalog,
-    ConvexHullRegion,
-    is_likely_an_observation_table,
-)
+from mast_aladin.catalogs import PerformanceCatalog
 from mast_aladin.catalogs.throttle import throttle
 import roman_datamodels.datamodels as rdd
 import logging
@@ -160,8 +156,8 @@ class MastAladin(Aladin, DelayUntilRendered, AIDA):
         name=None,
         ra_field=None,
         dec_field=None,
-        n_sources_max=5_000,
-        performance_cls=ConvexHullRegion,
+        n_sources_max=20_000,
+        performance_cls=None,
         selected_mask_listener=None,
         **table_options
     ):
@@ -169,8 +165,9 @@ class MastAladin(Aladin, DelayUntilRendered, AIDA):
         Add ``table`` to mast-aladin. ``table`` may be a source catalog, an observation
         query result table, or a data product query result table.
 
-        If ``table`` is a source catalog, display up to ``n_sources_max`` as scatter points,
-        otherwise draw a region representing the convex hull of all source coordinates.
+        If ``performance_cls`` is specified, the ``table`` will display up to
+        ``n_sources_max``, after which it will be drawn as specified by the provided
+        performance class.
 
         See `~ipyaladin.widget.Aladin.add_table` for more details on the
         underlying implementation.
@@ -285,6 +282,8 @@ class MastAladin(Aladin, DelayUntilRendered, AIDA):
         # determine if table is mast-table, get its data table and its id
         mast_table_id = None
         mast_table = table if isinstance(table, MastTable) else None
+
+        # determine if table is performance catalog
         performance_catalog = table if isinstance(table, PerformanceCatalog) else None
 
         if mast_table:
@@ -304,7 +303,7 @@ class MastAladin(Aladin, DelayUntilRendered, AIDA):
             mast_table.remove_selection_listener(old_selection_handler)
             mast_table.remove_filter_listener(old_filter_handler)
 
-        # if ra/dec field aren't set in `add_table` but they are set in a
+        # if ra/dec fields aren't set in `add_table` but they are set in a
         # PerformanceCatalog given to `add_table`
         if (
             # ra/dec fields not set by the user:
@@ -336,22 +335,54 @@ class MastAladin(Aladin, DelayUntilRendered, AIDA):
         check_table_for_columns(table, ra_field, dec_field)
 
         # add an already-constructed performance catalog
-        if isinstance(table, PerformanceCatalog):
-            table._attach_to_mast_aladin(self)
-            self.performance_catalogs.append(table)
-            return table.overlay_info
+        if performance_catalog:
+            performance_catalog._attach_to_mast_aladin(self)
+            self.performance_catalogs.append(performance_catalog)
+            return performance_catalog.overlay_info
 
-        # call `Aladin.add_table` if (1) `performance_cls = None`, (2) the
-        # table appears to be an observation query result table (contains an
-        # s_region column), (3) n_sources < n_sources_max:
-        elif performance_cls is None or (
-                (len(table) < n_sources_max or
-                 is_likely_an_observation_table(table))):
+        # construct a performance catalog if `performance_cls != None`
+        elif performance_cls:
+            # show sources within the viewport up to `n_sources_max`;
+            # otherwise use `performance_cls` to show an "optimized" vizualization.
+            # construct a performance catalog layer:
+            if not issubclass(performance_cls, PerformanceCatalog):
+                raise ValueError(
+                    "Invalid ``performance_cls`` passed in. Must be subclass "
+                    "of `~mast_aladin.catalogs.performance.PerformanceCatalog`."
+                )
 
-            # for small source catalogs, or observation tables (not source catalogs),
-            # show all sources without performance optimization. Within the PerformanceLayer
-            # framework, `performance_cls` is set to `None` in some calls to `add_table`
-            # to explicitly avoid the performance behaviors.
+            if name is None:
+                name = f"Catalog {len(self.performance_catalogs) + 1}"
+
+            if mast_table is not None:
+                warnings.warn(
+                    "Using `performance_cls` with a MastTable prevents synced selection "
+                    "and filtering behavior. If you want synced behavior between `mast-table` "
+                    "and `mast-aladin` instances, do NOT specify `performance class`."
+                )
+
+            catalog_layer = performance_cls(
+                table,
+                name=name,
+                ra_field=ra_field,
+                dec_field=dec_field,
+                n_sources_max=n_sources_max,
+                shape=shape,
+                **table_options
+            )
+            catalog_layer._attach_to_mast_aladin(self)
+            self.performance_catalogs.append(catalog_layer)
+            return catalog_layer.overlay_info
+
+        # call `Aladin.add_table` and show all sources without performance optimization
+        else:
+            if len(table) > n_sources_max:
+                warnings.warn(
+                    "You are loading a table with over 20,000 sources or footprints, "
+                    "which means performance may be slower. If you want optimize "
+                    "performance, specify `performance class` in `add_table`, which is not "
+                    "compatible with synced MastTable behavior."
+                )
             if not name:
                 name = "catalog"
 
@@ -405,28 +436,6 @@ class MastAladin(Aladin, DelayUntilRendered, AIDA):
                 self._mast_table_names[table_layer.name] = mast_table_id
 
             return table_layer
-
-        # construct a performance catalog
-        else:
-            # for large catalogs, show sources within the viewport up to `n_sources_max`;
-            # otherwise use `performance_cls` to show an "optimized" vizualization.
-            # construct a performance catalog layer:
-
-            if name is None:
-                name = f"Catalog {len(self.performance_catalogs) + 1}"
-
-            catalog_layer = performance_cls(
-                table,
-                name=name,
-                ra_field=ra_field,
-                dec_field=dec_field,
-                n_sources_max=n_sources_max,
-                shape=shape,
-                **table_options
-            )
-            catalog_layer._attach_to_mast_aladin(self)
-            self.performance_catalogs.append(catalog_layer)
-            return catalog_layer.overlay_info
 
     def _remove_mast_table_listeners(self, mast_table_id):
         """Remove listeners upon overlay removal."""
