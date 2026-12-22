@@ -8,6 +8,37 @@ from mast_aladin.app import MastAladin, gca
 from mast_aladin.utils.validators import guess_coord_cols
 
 
+@pytest.mark.parametrize(
+    ("selection_kwargs", "expected_options"),
+    [
+        pytest.param(
+            {},
+            {"selection_mode": "skewer"},
+            id="default-selection-mode",
+        ),
+        pytest.param(
+            {"selection_mode": "edge"},
+            {"selection_mode": "edge"},
+            id="snake-case-override",
+        ),
+        pytest.param(
+            {"selectionMode": "edge"},
+            {"selectionMode": "edge"},
+            id="camel-case-override",
+        ),
+    ],
+)
+def test_selection_mode_defaults(selection_kwargs, expected_options):
+    app = MastAladin(**selection_kwargs)
+    selection_options = {
+        key: value
+        for key, value in app._init_options.items()
+        if key in {"selection_mode", "selectionMode"}
+    }
+
+    assert selection_options == expected_options
+
+
 def test_current_app(MastAladin_app):
     # MastAladin_app should be the current instance of the app
     assert gca() == MastAladin_app
