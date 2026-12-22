@@ -61,6 +61,10 @@ class DelayUntilRendered:
         self.add_fits(*args, **kwargs)
 
     @delay_until_rendered
+    def delayed_add_asdf(self, *args, **kwargs):
+        self.add_asdf(*args, **kwargs)
+
+    @delay_until_rendered
     def delayed_add_table(self, *args, **kwargs):
         self.add_table(*args, **kwargs)
 
@@ -81,5 +85,6 @@ class DelayUntilRendered:
         self.add_catalog_from_URL(*args, **kwargs)
 
     @delay_until_rendered
-    def delayed_delayed_add_moc(self, *args, **kwargs):
+    def delayed_add_moc(self, *args, **kwargs):
         self.add_moc(*args, **kwargs)
+

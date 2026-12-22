@@ -510,7 +510,9 @@ class MastAladin(Aladin, DelayUntilRendered, AIDA):
             <https://cds-astro.github.io/aladin-lite/global.html#ImageOptions>`_
 
         """
-        if isinstance(asdf, rdd.ImageModel):
+
+        if isinstance(asdf, rdd.DataModel):
+
             asdf_file = asdf
         else:
             asdf_file = rdd.open(asdf)
